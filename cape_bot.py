@@ -1,27 +1,38 @@
 """
-VOO CAPE buy-signal bot.
+Fund valuation bot: VOO, VTI, QQQM, XLI, DXJ, VT, VEA.
 
-CAPE (Shiller P/E) = S&P 500 price / average of the last 10 years of
-inflation-adjusted earnings. VOO tracks the S&P 500, so this is VOO's CAPE.
+Two ways of valuing a fund:
 
-How the live number is built:
-  - 10-year earnings and CPI come from Robert Shiller's dataset (monthly).
-  - Today's S&P 500 price comes from yfinance (^GSPC), so CAPE updates daily.
+  CAPE (VOO, VTI)
+    CAPE = S&P 500 price / average of the last 10 years of inflation-adjusted
+    earnings (Robert Shiller's data + today's price from yfinance).
+    VTI uses the S&P 500's CAPE: the S&P 500 is about 85% of the US market.
+    Tier = where today's CAPE sits in the last 20 years of monthly CAPE.
 
-Tiers: today's CAPE is compared with Shiller's monthly CAPE over the last
-20 years (rolling). Each 20% band of that history is one tier.
+  Trailing P/E (QQQM, XLI, DXJ, VT, VEA)
+    No free CAPE history exists for these, so the bot records each fund's
+    trailing P/E from yfinance every run.
+    - Until it has PE_MIN_HISTORY_DAYS of its own records, tiers use the fixed
+      cut-offs in FUNDS below.
+    - After that, tiers are 20% bands of the fund's own P/E history
+      (up to the last 20 years). The switch happens quietly and is noted in
+      the next email.
 
-Emails:
-  - when a tier change to a CHEAPER tier is confirmed, and
-  - when CAPE rises INTO Expensive or Very expensive.
-  A change must hold for 2 runs in a row before it counts.
+Tiers: Cheap, Below average, Fair, Expensive, Very expensive.
+
+Emails (at most ONE per run, everything combined):
+  - a fund moves into a CHEAPER tier,
+  - a fund rises INTO Expensive or Very expensive,
+  - a new tier must hold for 2 runs in a row before it counts,
+  - first time a fund is seen: "bot is live" with all readings,
+  - data problems (once each).
 
 Env vars:
   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, EMAIL_TO   (required)
   SHILLER_URL   optional: direct download link for ie_data.xls
                 (normally not needed: the bot finds the link on shillerdata.com)
-  DRY_RUN=1     print emails instead of sending
-  SEND_STATUS=1 email the current reading now
+  DRY_RUN=1     print the email instead of sending
+  SEND_STATUS=1 email the current readings now
 """
 import bisect
 import csv
@@ -41,11 +52,26 @@ import requests
 import yfinance as yf
 
 # ---------------------------------------------------------------- config
-WINDOW_YEARS = 20
+# method "cape": valued with the S&P 500's CAPE
+# method "pe":   valued with the fund's trailing P/E. `cutoffs` = the 4 fixed P/E
+#                values between the 5 tiers, used until enough history builds up.
+#                These are starting guesses: change them to suit your own view.
+FUNDS = {
+    "VOO":  {"name": "Vanguard S&P 500 ETF",                "method": "cape"},
+    "VTI":  {"name": "Vanguard Total Stock Market ETF",     "method": "cape"},
+    "QQQM": {"name": "Invesco NASDAQ-100 ETF",              "method": "pe", "cutoffs": [24, 28, 32, 36]},
+    "XLI":  {"name": "Industrial Select Sector SPDR",       "method": "pe", "cutoffs": [17, 20, 23, 26]},
+    "DXJ":  {"name": "WisdomTree Japan Hedged Equity",      "method": "pe", "cutoffs": [10.5, 12, 13.5, 15]},
+    "VT":   {"name": "Vanguard Total World Stock ETF",      "method": "pe", "cutoffs": [15, 17.5, 20, 22.5]},
+    "VEA":  {"name": "Vanguard FTSE Developed Markets ETF", "method": "pe", "cutoffs": [12, 13.5, 15, 16.5]},
+}
+
+WINDOW_YEARS = 20                    # history the percentiles are measured against
+PE_MIN_HISTORY_DAYS = 730            # own P/E history needed before switching to percentiles
 TIER_NAMES = ["Cheap", "Below average", "Fair", "Expensive", "Very expensive"]
 ALERT_WHEN_RISING_INTO = {3, 4}      # Expensive, Very expensive
 CONFIRM_RUNS = 2
-FAIL_ALERT_AFTER = 3                 # failed price fetches in a row
+FAIL_ALERT_AFTER = 3                 # failed fetches in a row before a warning
 SHILLER_REFRESH_DAYS = 7             # how often to re-download Shiller data
 SHILLER_STALE_DAYS = 120             # data older than this is not trusted for tiers
 SHILLER_HOME = "https://shillerdata.com/"
@@ -53,9 +79,9 @@ OLD_YALE_URL = "http://www.econ.yale.edu/~shiller/data/ie_data.xls"  # stopped u
 
 ROOT = Path(__file__).parent
 STATE_FILE = ROOT / "state.json"
-HISTORY_FILE = ROOT / "cape_history.csv"
+HISTORY_FILE = ROOT / "valuation_history.csv"
 SHILLER_CACHE = ROOT / "shiller_cache.csv"
-HISTORY_FIELDS = ["date", "spx", "voo", "cape", "percentile", "tier"]
+HISTORY_FIELDS = ["date", "ticker", "price", "metric", "value", "percentile", "tier", "basis"]
 DRY_RUN = os.getenv("DRY_RUN") == "1"
 
 
@@ -65,19 +91,26 @@ def now_utc():
 
 # ---------------------------------------------------------------- storage
 def load_state():
-    return json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+    state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+    # Older VOO-only state (built from out-of-date data): start fresh
+    if "funds" not in state:
+        state = {k: v for k, v in state.items() if k == "shiller_last_refresh"}
+    state.setdefault("funds", {})
+    return state
 
 
 def save_state(state):
     STATE_FILE.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
 
 
-def append_history(row):
-    rows = []
-    if HISTORY_FILE.exists():
-        with HISTORY_FILE.open(newline="") as f:
-            rows = [r for r in csv.DictReader(f) if r["date"] != row["date"]]
-    rows.append({k: row[k] for k in HISTORY_FIELDS})
+def load_history():
+    if not HISTORY_FILE.exists():
+        return []
+    with HISTORY_FILE.open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def save_history(rows):
     with HISTORY_FILE.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=HISTORY_FIELDS)
         w.writeheader()
@@ -197,7 +230,7 @@ def rolling_window(df):
     return cape["CAPE"].to_numpy(), cape["month"].iloc[0], cape["month"].iloc[-1]
 
 
-# ---------------------------------------------------------------- prices
+# ---------------------------------------------------------------- yfinance
 def last_close(symbol, retries=3):
     for attempt in range(retries):
         try:
@@ -206,14 +239,27 @@ def last_close(symbol, retries=3):
                 return round(float(h["Close"].dropna().iloc[-1]), 2)
             print(f"[{symbol}] empty price history (attempt {attempt + 1})")
         except Exception as e:
-            print(f"[{symbol}] fetch error (attempt {attempt + 1}): {e}")
-        time.sleep(5 * (attempt + 1))
+            print(f"[{symbol}] price error (attempt {attempt + 1}): {e}")
+        time.sleep(3 * (attempt + 1))
+    return None
+
+
+def trailing_pe(symbol, retries=3):
+    for attempt in range(retries):
+        try:
+            pe = (yf.Ticker(symbol).info or {}).get("trailingPE")
+            if pe and 0 < float(pe) < 200:
+                return round(float(pe), 2)
+            print(f"[{symbol}] no usable trailingPE: {pe!r} (attempt {attempt + 1})")
+        except Exception as e:
+            print(f"[{symbol}] P/E error (attempt {attempt + 1}): {e}")
+        time.sleep(3 * (attempt + 1))
     return None
 
 
 # ---------------------------------------------------------------- tiers
-def tier_for(cape, cutoffs):
-    return bisect.bisect_right(cutoffs, cape)
+def tier_for(value, cutoffs):
+    return bisect.bisect_right(cutoffs, value)
 
 
 def should_alert(old, new):
@@ -225,20 +271,82 @@ def ordinal(n):
     return f"{n}{suffix}"
 
 
-def describe(r):
-    c = r["cutoffs"]
-    return (
-        f"VOO ${r['voo']}   |   S&P 500 {r['spx']:,}\n"
-        f"Live CAPE: {r['cape']}  ({ordinal(r['percentile'])} percentile of the last {WINDOW_YEARS} years)\n"
-        f"Tier: {TIER_NAMES[r['tier']]}\n\n"
-        f"Tier cut-offs ({r['window_from']} to {r['window_to']}, monthly CAPE):\n"
-        f"  Cheap           below {c[0]}\n"
-        f"  Below average   {c[0]} – {c[1]}\n"
-        f"  Fair            {c[1]} – {c[2]}\n"
-        f"  Expensive       {c[2]} – {c[3]}\n"
-        f"  Very expensive  above {c[3]}\n\n"
-        f"Earnings data through {r['earnings_through']}."
-    )
+def pe_history(history, ticker, today):
+    """This fund's past P/E records (excluding today), newest last, max 20 years."""
+    rows = [r for r in history if r["ticker"] == ticker and r["metric"] == "P/E"
+            and r["date"] != today and r["value"]]
+    if not rows:
+        return [], 0
+    first = datetime.strptime(rows[0]["date"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    span_days = (now_utc() - first).days
+    cutoff = now_utc().replace(year=now_utc().year - WINDOW_YEARS).strftime("%Y-%m-%d")
+    vals = [float(r["value"]) for r in rows if r["date"] >= cutoff]
+    return vals, span_days
+
+
+def fmt_cutoffs(c):
+    return f"{c[0]} / {c[1]} / {c[2]} / {c[3]}"
+
+
+# ---------------------------------------------------------------- readings
+def read_cape_funds(state, history, today, notes):
+    """Returns {ticker: reading} for the CAPE funds (empty if Shiller data is stale)."""
+    df, fresh = load_shiller(state)
+    if not fresh:
+        latest = df["month"].iloc[-1] if df is not None else "none"
+        if not state.get("stale_alerted") or os.getenv("SEND_STATUS") == "1":
+            notes.append(
+                f"⚠️ Shiller's data is out of date (latest month: {latest}), so VOO and VTI "
+                "are paused until current data is available.\n"
+                "Fix: go to shillerdata.com, right-click the ie_data download button, "
+                "copy the link, and save it as a repo secret called SHILLER_URL.")
+            state["stale_alerted"] = True
+        return {}
+    state["stale_alerted"] = False
+
+    avg_real_e, earnings_through = ten_year_real_earnings(df)
+    window, w_from, w_to = rolling_window(df)
+    cutoffs = [round(float(x), 2) for x in np.percentile(window, [20, 40, 60, 80])]
+
+    spx = last_close("^GSPC")
+    if spx is None:
+        return {"__spx_failed__": True}
+    cape = round(spx / avg_real_e, 2)
+    pct = round(100 * float((window <= cape).mean()))
+    state["cape_info"] = {"spx": spx, "earnings_through": earnings_through,
+                          "window": f"{w_from} to {w_to}"}
+
+    out = {}
+    for t, cfg in FUNDS.items():
+        if cfg["method"] != "cape":
+            continue
+        out[t] = {"price": last_close(t), "metric": "CAPE", "value": cape,
+                  "percentile": pct, "tier": tier_for(cape, cutoffs), "cutoffs": cutoffs,
+                  "basis": f"20-yr percentile"}
+    return out
+
+
+def read_pe_fund(t, cfg, history, today):
+    pe = trailing_pe(t)
+    if pe is None:
+        return None
+    vals, span = pe_history(history, t, today)
+    if span >= PE_MIN_HISTORY_DAYS and len(vals) >= 250:
+        cutoffs = [round(float(x), 2) for x in np.percentile(vals, [20, 40, 60, 80])]
+        pct = round(100 * float((np.array(vals) <= pe).mean()))
+        basis = f"own-history percentile ({span // 365} yrs)"
+    else:
+        cutoffs, pct = cfg["cutoffs"], None
+        basis = "fixed cut-offs"
+    return {"price": last_close(t), "metric": "P/E", "value": pe, "percentile": pct,
+            "tier": tier_for(pe, cutoffs), "cutoffs": cutoffs, "basis": basis}
+
+
+def line(t, r):
+    pct = f", {ordinal(r['percentile'])} pct" if r.get("percentile") is not None else ""
+    price = f"${r['price']}" if r.get("price") else "price n/a"
+    return (f"{t:<5} {TIER_NAMES[r['tier']]:<15} {r['metric']} {r['value']:<6} "
+            f"{price}{pct}\n      cut-offs {fmt_cutoffs(r['cutoffs'])}  ({r['basis']})")
 
 
 # ---------------------------------------------------------------- email
@@ -259,82 +367,106 @@ def send(subject, body):
 # ---------------------------------------------------------------- main
 def main():
     state = load_state()
-    emails = []                      # (subject, body); combined into ONE email per run
+    history = load_history()
+    today = now_utc().strftime("%Y-%m-%d")
+    alerts, new_funds, notes = [], [], []
 
-    df, fresh = load_shiller(state)
-    if not fresh:
-        # Don't work out tiers from out-of-date earnings: the CAPE would be wrong.
-        latest = df["month"].iloc[-1] if df is not None else "none"
-        if not state.get("stale_alerted") or os.getenv("SEND_STATUS") == "1":
-            emails.append(("data problem",
-                f"⚠️ Shiller's data is out of date (latest month: {latest}), so the bot "
-                "is not working out tiers until it can get current data.\n\n"
-                "Fix: go to shillerdata.com, right-click the ie_data download button, "
-                "copy the link, and save it as a repo secret called SHILLER_URL. "
-                "You'll get the 'bot is live' email once it works."))
-            state["stale_alerted"] = True
-        finish(state, emails)
-        return
-    state["stale_alerted"] = False
+    readings = read_cape_funds(state, history, today, notes)
+    spx_failed = readings.pop("__spx_failed__", False)
+    for t, cfg in FUNDS.items():
+        if cfg["method"] == "pe":
+            r = read_pe_fund(t, cfg, history, today)
+            if r:
+                readings[t] = r
 
-    avg_real_e, earnings_through = ten_year_real_earnings(df)
-    window, w_from, w_to = rolling_window(df)
-    cutoffs = [round(float(x), 2) for x in np.percentile(window, [20, 40, 60, 80])]
+    for t, cfg in FUNDS.items():
+        f = state["funds"].setdefault(t, {})
+        r = readings.get(t)
+        # A paused CAPE fund (stale Shiller data) is not a fetch failure
+        failed = cfg["method"] == "pe" or spx_failed
+        if r is None:
+            if failed:
+                f["fail_count"] = f.get("fail_count", 0) + 1
+                if f["fail_count"] == FAIL_ALERT_AFTER:
+                    what = "S&P 500 price" if cfg["method"] == "cape" else "trailing P/E"
+                    notes.append(f"⚠️ {t}: no {what} from yfinance for "
+                                 f"{FAIL_ALERT_AFTER} runs in a row.")
+            continue
+        f["fail_count"] = 0
+        history = [h for h in history if not (h["date"] == today and h["ticker"] == t)]
+        history.append({"date": today, "ticker": t, "price": r["price"], "metric": r["metric"],
+                        "value": r["value"], "percentile": r["percentile"] if r["percentile"] is not None else "",
+                        "tier": r["tier"], "basis": r["basis"]})
+        new = r["tier"]
 
-    spx, voo = last_close("^GSPC"), last_close("VOO")
-    if spx is None:
-        state["fail_count"] = state.get("fail_count", 0) + 1
-        if state["fail_count"] == FAIL_ALERT_AFTER:
-            emails.append(("data problem",
-                f"⚠️ No S&P 500 price from yfinance for {FAIL_ALERT_AFTER} runs in a row."))
-        finish(state, emails)
-        return
-    state["fail_count"] = 0
+        # First time seen, or switched from fixed cut-offs to own-history percentiles
+        if f.get("tier") is None:
+            f.update(tier=new, pending_tier=None, pending_count=0, basis=r["basis"])
+            new_funds.append(t)
+            continue
+        if f.get("basis", "").split(" (")[0] != r["basis"].split(" (")[0]:
+            if f.get("basis") == "fixed cut-offs":
+                notes.append(f"ℹ️ {t} now has enough history: tiers use its own P/E "
+                             f"percentiles instead of fixed cut-offs (now {TIER_NAMES[new]}).")
+            f.update(tier=new, pending_tier=None, pending_count=0, basis=r["basis"])
+            continue
 
-    cape = round(spx / avg_real_e, 2)
-    reading = {
-        "date": now_utc().strftime("%Y-%m-%d"), "spx": spx, "voo": voo, "cape": cape,
-        "percentile": round(100 * float((window <= cape).mean())),
-        "tier": tier_for(cape, cutoffs), "cutoffs": cutoffs,
-        "window_from": w_from, "window_to": w_to, "earnings_through": earnings_through,
-    }
-    append_history(reading)
-    state["last"] = {k: reading[k] for k in HISTORY_FIELDS}
-    print(f"CAPE {cape} | {TIER_NAMES[reading['tier']]} | cut-offs {cutoffs}")
-
-    new = reading["tier"]
-    if state.get("tier") is None:                       # first run
-        state.update(tier=new, pending_tier=None, pending_count=0)
-        emails.append((f"bot is live: {TIER_NAMES[new]}", describe(reading)))
-    elif new == state["tier"]:
-        state.update(pending_tier=None, pending_count=0)
-    else:
-        if new == state.get("pending_tier"):
-            state["pending_count"] += 1
+        if new == f["tier"]:
+            f.update(pending_tier=None, pending_count=0)
+            continue
+        if new == f.get("pending_tier"):
+            f["pending_count"] += 1
         else:
-            state.update(pending_tier=new, pending_count=1)
-        if state["pending_count"] >= CONFIRM_RUNS:
-            old = state["tier"]
-            state.update(tier=new, pending_tier=None, pending_count=0)
+            f.update(pending_tier=new, pending_count=1)
+        if f["pending_count"] >= CONFIRM_RUNS:
+            old = f["tier"]
+            f.update(tier=new, pending_tier=None, pending_count=0)
             if should_alert(old, new):
-                arrow = "📉 cheaper" if new < old else "📈 more expensive"
-                emails.append((f"now {TIER_NAMES[new]} ({arrow})",
-                               f"{TIER_NAMES[old]} → {TIER_NAMES[new]}\n\n" + describe(reading)))
+                arrow = "📉" if new < old else "📈"
+                alerts.append(f"{arrow} {t}: {TIER_NAMES[old]} → {TIER_NAMES[new]}")
 
-    if os.getenv("SEND_STATUS") == "1" and not emails:
-        emails.append((f"status: {TIER_NAMES[new]}", describe(reading)))
-    finish(state, emails)
-
-
-def finish(state, emails):
-    """Save state FIRST, then send at most one email."""
+    save_history(history)
     save_state(state)
-    if not emails and os.getenv("SEND_STATUS") == "1":
-        emails = [("status", "No reading available this run (see the Actions log).")]
-    if emails:
-        subject = "VOO CAPE " + " + ".join(s for s, _ in emails)
-        body = ("\n\n" + "-" * 40 + "\n\n").join(b for _, b in emails)
-        send(subject, body)
+    for t, r in readings.items():
+        print(line(t, r))
+
+    status = os.getenv("SEND_STATUS") == "1"
+    if not (alerts or new_funds or notes or status):
+        print("No email this run.")
+        return
+
+    # Subject
+    if alerts:
+        subject = "Valuation alert: " + ", ".join(a.split(" ", 1)[1].split(":")[0] + " → " +
+                                                    a.split("→ ")[1] for a in alerts)
+    elif new_funds:
+        subject = "Valuation bot is live" if len(new_funds) == len(FUNDS) else \
+                  "Valuation bot: now tracking " + ", ".join(new_funds)
+    elif status:
+        subject = "Valuation status"
+    elif any(n.startswith("⚠️") for n in notes):
+        subject = "Valuation bot: data problem"
+    else:
+        subject = "Valuation bot: update"
+
+    # Body
+    parts = []
+    if alerts:
+        parts.append("TIER CHANGES\n" + "\n".join(alerts))
+    if new_funds and len(new_funds) < len(FUNDS):
+        parts.append("NEWLY TRACKED: " + ", ".join(new_funds))
+    if notes:
+        parts.append("\n\n".join(notes))
+    if readings:
+        table = "\n".join(line(t, readings[t]) for t in FUNDS if t in readings)
+        parts.append("ALL FUNDS\n" + table)
+    ci = state.get("cape_info")
+    if any(FUNDS[t]["method"] == "cape" for t in readings) and ci:
+        parts.append(f"CAPE: S&P 500 {ci['spx']:,}, Shiller earnings through "
+                     f"{ci['earnings_through']}, percentiles over {ci['window']}.\n"
+                     "VOO and VTI share the S&P 500's CAPE, so they move together.")
+    parts.append("Cut-offs are the values between Cheap / Below avg / Fair / Expensive / Very expensive.")
+    send(subject, ("\n\n" + "-" * 40 + "\n\n").join(parts))
 
 
 if __name__ == "__main__":
