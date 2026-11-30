@@ -1,110 +1,127 @@
-# VOO CAPE bot
+# Valuation bot
 
-A small GitHub Actions bot that tracks how expensive VOO (the S&P 500) is, using
-the **CAPE ratio** (Shiller P/E), and emails you when the valuation tier changes.
+A GitHub Actions bot that tracks how expensive seven funds are and emails you when
+one moves into a different valuation tier. It's built as a **buy signal**: you hear
+about it when a fund gets cheaper, and when it moves into Expensive or Very expensive.
 
-It's built as a **buy signal**: you hear about it when VOO gets cheaper, and when
-it moves into Expensive or Very expensive territory.
+| Fund | What it is | Valued with |
+|---|---|---|
+| VOO | S&P 500 | CAPE (Shiller P/E) |
+| VTI | Total US stock market | CAPE of the S&P 500 (about 85% of the US market) |
+| QQQM | Nasdaq-100 | Trailing P/E |
+| XLI | US industrials sector | Trailing P/E |
+| DXJ | Japan, currency-hedged | Trailing P/E |
+| VT | Total world stock market | Trailing P/E |
+| VEA | Developed markets outside the US | Trailing P/E |
 
 ---
 
-## What is CAPE?
+## The two methods
 
-CAPE (Cyclically Adjusted Price-to-Earnings) is:
+### CAPE (VOO, VTI)
 
 ```
-S&P 500 price  ÷  average of the last 10 years of earnings, adjusted for inflation
+CAPE = S&P 500 price ÷ average of the last 10 years of earnings, adjusted for inflation
 ```
 
-Normal P/E uses only the last 12 months of earnings, which jump around with the
-business cycle. CAPE averages 10 years, so it gives a steadier read on whether the
-market is cheap or expensive. VOO tracks the S&P 500, so the S&P 500's CAPE is VOO's CAPE.
+Normal P/E uses only the last 12 months of earnings, which jump around with the business
+cycle. CAPE averages 10 years, so it's steadier.
 
-## How the bot works
+- Earnings and inflation come from Robert Shiller's free dataset (monthly, back to 1871).
+  The bot finds the current download link on shillerdata.com, refreshes it weekly, and
+  keeps a copy in the repo (`shiller_cache.csv`).
+- Today's S&P 500 price comes from yfinance, so CAPE updates every weekday.
+- **Tier** = where today's CAPE sits in the S&P 500's monthly CAPE over the **last 20 years**.
+- If Shiller's data is more than ~4 months old, VOO and VTI are **paused** (an out-of-date
+  CAPE would be wrong) and you're told once. The other five keep running.
+- VOO and VTI share one CAPE, so they always move together.
 
-1. **Earnings and inflation data** come from Robert Shiller's free dataset
-   (`ie_data.xls`, monthly, back to 1871). The bot finds the current download link on
-   shillerdata.com, re-downloads it once a week, and keeps a copy in the repo
-   (`shiller_cache.csv`). If the data is more than ~4 months old, the bot **pauses tiers**
-   (an out-of-date CAPE would be wrong) and tells you once.
-2. **Today's S&P 500 price** comes from yfinance (`^GSPC`). VOO's price is fetched
-   too, for the email.
-3. **Live CAPE** = today's S&P 500 price ÷ the 10-year average real earnings.
-   Because the price is live, CAPE updates every weekday instead of once a month.
-4. **Tier**: today's CAPE is compared with Shiller's monthly CAPE over the
-   **last 20 years** (rolling, so the window moves forward over time). That history
-   is split into five 20% bands:
+### Trailing P/E (QQQM, XLI, DXJ, VT, VEA)
 
-   | Tier | Where today's CAPE sits in the last 20 years |
-   |---|---|
-   | Cheap | bottom 20% |
-   | Below average | 20–40% |
-   | Fair | 40–60% |
-   | Expensive | 60–80% |
-   | Very expensive | top 20% |
+Free CAPE history doesn't exist for these, so the bot uses each fund's **trailing P/E**
+(price ÷ last 12 months of earnings) from yfinance, and records it every run.
 
-5. **Confirmation**: a new tier must hold for **2 runs in a row** before it counts.
-   This stops alerts when CAPE wobbles around a cut-off.
+- **For the first ~2 years:** tiers use **fixed cut-offs** set in `cape_bot.py`
+  (starting guesses; change them to suit your view, see Settings).
+- **After 2 years of records:** each fund switches to **percentiles of its own P/E
+  history** (up to the last 20 years). The switch is quiet: you get a one-line note,
+  not an alert.
+
+## Tiers
+
+| Tier | CAPE funds | P/E funds (after 2 years) |
+|---|---|---|
+| Cheap | bottom 20% of the last 20 years | bottom 20% of its own history |
+| Below average | 20–40% | 20–40% |
+| Fair | 40–60% | 40–60% |
+| Expensive | 60–80% | 60–80% |
+| Very expensive | top 20% | top 20% |
+
+A new tier must hold for **2 runs in a row** before it counts, so a one-day wobble
+around a cut-off doesn't trigger anything.
 
 ## When you get an email
 
+Each run sends **at most one email**, combining everything that happened.
+
 | Situation | Email? |
 |---|---|
-| First ever run | ✅ "Bot is live" with today's reading and cut-offs |
-| Moves into any **cheaper** tier (e.g. Fair → Below average, Very expensive → Expensive) | ✅ |
-| Rises into **Expensive** or **Very expensive** | ✅ |
-| Rises into Below average or Fair | ❌ |
-| Tier unchanged | ❌ |
-| No S&P 500 price for 3 runs in a row | ⚠️ data warning (once) |
-| Shiller data hasn't updated for ~100 days | ⚠️ data warning (once) |
+| First run | ✅ "Valuation bot is live" with all seven readings |
+| A fund moves into any **cheaper** tier | ✅ |
+| A fund rises into **Expensive** or **Very expensive** | ✅ |
+| A fund rises into Below average or Fair | ❌ |
+| No tier changes | ❌ |
+| A fund's data missing for 3 runs in a row | ⚠️ once |
+| Shiller data out of date (VOO/VTI paused) | ⚠️ once |
+| A P/E fund switches to own-history percentiles | ℹ️ one-line note |
 
-Each alert shows VOO's price, the S&P 500 level, the live CAPE, its percentile in
-the last 20 years, and the current CAPE cut-off for every tier.
+Every email ends with a table of all seven funds: tier, CAPE or P/E, price, percentile
+(where available) and the current cut-offs.
 
 ## Schedule
 
-Runs Monday–Friday at **22:30 UTC**, after the US market closes. That's about
-**9:30am Melbourne** in summer (AEDT) and **8:30am** in winter (AEST), the next day.
+Monday–Friday at **22:30 UTC**, after the US close: about **9:30am Melbourne**
+Tuesday–Saturday in summer (AEDT), **8:30am** in winter (AEST). GitHub sometimes starts
+scheduled runs 5–30 minutes late.
 
 ---
 
 ## Setup
 
-### 1. Create the repo
-Create a new GitHub repository (private is fine) and upload everything in this
-folder. Make sure the `.github/workflows/cape-bot.yml` file keeps its folder path.
+### 1. Repo
+Upload everything in this folder to the repo, keeping `.github/workflows/cape-bot.yml`
+in its folder (Finder hides `.github`: press **Cmd + Shift + .** to show it).
 
-### 2. Add secrets
-Go to **Settings → Secrets and variables → Actions → New repository secret** and add:
+### 2. Secrets
+**Settings → Secrets and variables → Actions → New repository secret**:
 
 | Secret | Example | Notes |
 |---|---|---|
 | `SMTP_HOST` | `smtp.gmail.com` | |
 | `SMTP_PORT` | `587` | Optional, defaults to 587 |
 | `SMTP_USER` | `you@gmail.com` | The account that sends the email |
-| `SMTP_PASS` | `abcd efgh ijkl mnop` | For Gmail, use an **App Password**, not your normal password |
+| `SMTP_PASS` | `abcd efgh ijkl mnop` | For Gmail, an **App Password**, not your normal password |
 | `EMAIL_TO` | `you@gmail.com` | Where alerts go |
-| `SHILLER_URL` | *(optional)* | Direct download link for **ie_data** from shillerdata.com. Only needed if the bot can't find the link itself (see Troubleshooting) |
+| `SHILLER_URL` | *(optional)* | Only if the bot can't find the Shiller link itself (see Troubleshooting) |
 
-These are the same SMTP secrets your other bots use.
+### 3. Permissions
+**Settings → Actions → General → Workflow permissions → Read and write permissions.**
+The bot saves `state.json`, `valuation_history.csv` and `shiller_cache.csv` after each run.
 
-### 3. Let the workflow save its data
-Go to **Settings → Actions → General → Workflow permissions** and choose
-**Read and write permissions**. The bot commits `state.json`, `cape_history.csv`
-and `shiller_cache.csv` back to the repo after each run.
+### 4. First run
+**Actions → Valuation bot → Run workflow.** You should get "Valuation bot is live"
+within a few minutes. Check the numbers look sensible.
 
-### 4. Do a first run
-Go to **Actions → VOO CAPE bot → Run workflow**. Within a few minutes you should get
-the "VOO CAPE bot is live" email. Check that the CAPE and cut-off numbers look sensible.
+## Getting the current readings any time
 
-From then on it runs by itself.
+**Actions → Valuation bot → Run workflow**, tick **Email me the current readings**.
+
+## Starting fresh
+
+Delete `state.json` (and `valuation_history.csv` if you want to wipe the P/E history too),
+then run the workflow. The next run behaves like a first run.
 
 ---
-
-## Getting the current reading any time
-
-**Actions → VOO CAPE bot → Run workflow**, tick **Email me the current reading**, then
-**Run workflow**. You'll get a status email even if the tier hasn't changed.
 
 ## Files
 
@@ -113,74 +130,87 @@ From then on it runs by itself.
 | `cape_bot.py` | The bot |
 | `.github/workflows/cape-bot.yml` | Schedule and GitHub Actions setup |
 | `requirements.txt` | Python packages |
-| `state.json` | *(created by the bot)* Current tier, pending change, failure counts |
-| `cape_history.csv` | *(created by the bot)* One row per run: date, S&P 500, VOO, CAPE, percentile, tier |
+| `state.json` | *(created by the bot)* Each fund's tier, pending changes, failure counts |
+| `valuation_history.csv` | *(created by the bot)* One row per fund per run: date, ticker, price, CAPE or P/E, percentile, tier |
 | `shiller_cache.csv` | *(created by the bot)* Saved copy of Shiller's monthly data |
 
-`cape_history.csv` builds up a daily CAPE record you can open in Excel or Google Sheets.
+`valuation_history.csv` is also what the P/E funds' percentiles are built from, so don't
+delete it unless you want to start their history again.
 
 ## Settings
 
-All at the top of `cape_bot.py`:
+All at the top of `cape_bot.py`.
+
+**Funds and fixed P/E cut-offs** (`FUNDS`). The four numbers are the P/E values between
+the five tiers. They're starting guesses, so adjust them to your own view:
+
+| Fund | Cheap below | Below avg | Fair | Expensive | Very expensive above |
+|---|---|---|---|---|---|
+| QQQM | 24 | 24–28 | 28–32 | 32–36 | 36 |
+| XLI | 17 | 17–20 | 20–23 | 23–26 | 26 |
+| DXJ | 10.5 | 10.5–12 | 12–13.5 | 13.5–15 | 15 |
+| VT | 15 | 15–17.5 | 17.5–20 | 20–22.5 | 22.5 |
+| VEA | 12 | 12–13.5 | 13.5–15 | 15–16.5 | 16.5 |
+
+To add or remove a fund, add or delete its line in `FUNDS`.
+
+**Other settings:**
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `WINDOW_YEARS` | `20` | How many years of history the percentiles use |
+| `WINDOW_YEARS` | `20` | Years of history the percentiles use |
+| `PE_MIN_HISTORY_DAYS` | `730` | Own P/E history needed before switching to percentiles |
 | `ALERT_WHEN_RISING_INTO` | `{3, 4}` | Rising tiers that also email (3 = Expensive, 4 = Very expensive) |
 | `CONFIRM_RUNS` | `2` | Runs a new tier must hold before it counts |
-| `FAIL_ALERT_AFTER` | `3` | Failed price fetches in a row before a warning |
-| `SHILLER_REFRESH_DAYS` | `7` | How often to re-download Shiller's data |
-| `SHILLER_STALE_DAYS` | `100` | Warn if Shiller's latest month is older than this |
+| `FAIL_ALERT_AFTER` | `3` | Failed fetches in a row before a warning |
+| `SHILLER_REFRESH_DAYS` | `7` | How often to re-download Shiller data |
+| `SHILLER_STALE_DAYS` | `120` | Shiller data older than this pauses VOO/VTI |
 
 ## Testing without sending email
-
-Run locally with `DRY_RUN=1` to print emails instead of sending them:
 
 ```bash
 pip install -r requirements.txt
 DRY_RUN=1 python cape_bot.py
 ```
 
-Delete `state.json` afterwards if you don't want the local test to count as the first run.
+Delete `state.json` afterwards so the test doesn't count as the first run.
 
 ---
 
 ## Troubleshooting
 
 **"Shiller's data is out of date" email**
-The bot couldn't get current data (the old Yale file stopped updating in 2023), so it has
-paused tiers. Go to shillerdata.com, right-click the **ie_data** download button, copy the
-link, and save it as the `SHILLER_URL` secret. Run the workflow again; you'll get the
-"bot is live" email once it works.
+The bot couldn't get current Shiller data (the old Yale file stopped updating in 2023).
+Go to shillerdata.com, right-click the **ie_data** download button, copy the link, save it
+as the `SHILLER_URL` secret, and run again. The P/E funds keep working meanwhile.
 
-**"No S&P 500 price from yfinance"**
-Usually a temporary Yahoo problem; it often fixes itself. If it keeps happening, update
-yfinance (`yfinance>=` in `requirements.txt`).
+**"No trailing P/E from yfinance" for a fund**
+Yahoo doesn't always publish a P/E for every ETF. If it keeps happening for one fund,
+that fund may need a different data source; the others are unaffected.
 
-**The "Commit state and history" step fails**
-Check step 3 of Setup (workflow permissions must be Read and write). The step already
-retries if you edited the repo while the bot was running.
+**"Commit state and history" step fails**
+Check workflow permissions are **Read and write** (Setup step 3). The step already retries
+if you edited the repo while the bot was running.
 
-**Emails**
-Each run sends **at most one email**. If several things happen in one run, they're
-combined into that one email.
-
-**No email arrives**
-Check the Actions log for the run. For Gmail, make sure `SMTP_PASS` is an App Password.
+**No email**
+Usually means nothing changed: that's normal. To check the bot is alive, run it with
+**Email me the current readings** ticked. Also check Spam. For Gmail, `SMTP_PASS` must be
+an App Password.
 
 ---
 
 ## Things to keep in mind
 
-- **The live CAPE is an estimate.** Shiller's earnings lag a few months, and the price
-  uses latest-available inflation data. It will be close to, but not exactly match,
-  sites like multpl.com.
-- **"Cheap" is relative to the last 20 years.** CAPE has been high for most of that
-  period, so a "Cheap" reading here can still be well above the long-run average
-  (around 17). That's by design: a 145-year window would almost never call anything cheap.
-- **Cut-offs move.** Because the 20-year window rolls forward, the CAPE number for each
-  tier changes slowly over time. Each email shows the current cut-offs.
-- **This is a valuation signal, not a timing tool.** Markets can stay expensive or cheap
-  for years. CAPE is better at hinting at long-term returns than short-term moves.
+- **The P/E funds start on guesses.** For the first two years their tiers depend on the
+  fixed cut-offs. Look at the first email and adjust them if they don't match your view.
+- **Trailing P/E is noisier than CAPE.** It jumps when earnings rise or fall, so the P/E
+  funds may change tier more often than VOO/VTI.
+- **Yahoo's P/E won't match fund factsheets exactly.** Each provider calculates it
+  differently. That's fine: tiers only need one consistent source.
+- **"Cheap" is relative.** For VOO/VTI it means cheap compared with the last 20 years,
+  when CAPE was mostly high. For P/E funds it means cheap compared with the bot's own record.
+- **This is a valuation signal, not a timing tool.** Markets can stay cheap or expensive
+  for years.
 
-Data: Robert Shiller, *Irrational Exuberance* dataset (shillerdata.com); prices via Yahoo Finance (yfinance).
+Data: Robert Shiller, *Irrational Exuberance* dataset (shillerdata.com); prices and P/E via
+Yahoo Finance (yfinance).
