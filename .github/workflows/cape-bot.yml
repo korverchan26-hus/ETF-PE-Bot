@@ -1,4 +1,4 @@
-name: VOO CAPE bot
+name: Valuation bot
 
 on:
   schedule:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       send_status:
-        description: "Email me the current reading"
+        description: "Email me the current readings"
         type: boolean
         default: false
 
@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: cape-bot
+  group: valuation-bot
   cancel-in-progress: false
 
 jobs:
@@ -46,9 +46,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add -A state.json cape_history.csv shiller_cache.csv
+          git add -A
           git diff --cached --quiet && exit 0
-          git commit -m "Update CAPE state [skip ci]"
+          git commit -m "Update valuation state [skip ci]"
           # If the repo changed while the bot ran (e.g. you edited a file), catch up and retry
           for i in 1 2 3; do
             git pull --rebase -X theirs origin main && git push && exit 0
