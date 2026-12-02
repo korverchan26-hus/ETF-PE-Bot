@@ -146,13 +146,18 @@ the five tiers. They're starting guesses, so adjust them to your own view:
 
 | Fund | Cheap below | Below avg | Fair | Expensive | Very expensive above |
 |---|---|---|---|---|---|
-| QQQM | 24 | 24–28 | 28–32 | 32–36 | 36 |
-| XLI | 17 | 17–20 | 20–23 | 23–26 | 26 |
-| DXJ | 10.5 | 10.5–12 | 12–13.5 | 13.5–15 | 15 |
-| VT | 15 | 15–17.5 | 17.5–20 | 20–22.5 | 22.5 |
-| VEA | 12 | 12–13.5 | 13.5–15 | 15–16.5 | 16.5 |
+| QQQM | 23 | 23–25.3 | 25.3–27.1 | 27.1–29.3 | 29.3 |
+| XLI | 17.5 | 17.5–19.5 | 19.5–21.3 | 21.3–23.3 | 23.3 |
+| DXJ | 11.3 | 11.3–12.1 | 12.1–12.8 | 12.8–13.5 | 13.5 |
+| VT | 14.4 | 14.4–15.6 | 15.6–16.6 | 16.6–17.7 | 17.7 |
+| VEA | 13 | 13–14 | 14–14.7 | 14.7–15.5 | 15.5 |
 
-To add or remove a fund, add or delete its line in `FUNDS`.
+These were estimated (Dec 2026) from each index's 10-year P/E average and spread, scaled
+to Yahoo's P/E levels, which run lower than most other providers. DXJ and VEA used similar
+indexes as stand-ins, so they're rougher.
+
+If you edit a fund's cut-offs, the next run resets that fund's tier quietly (a one-line
+note, not an alert). To add or remove a fund, add or delete its line in `FUNDS`.
 
 **Other settings:**
 

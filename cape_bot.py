@@ -59,11 +59,14 @@ import yfinance as yf
 FUNDS = {
     "VOO":  {"name": "Vanguard S&P 500 ETF",                "method": "cape"},
     "VTI":  {"name": "Vanguard Total Stock Market ETF",     "method": "cape"},
-    "QQQM": {"name": "Invesco NASDAQ-100 ETF",              "method": "pe", "cutoffs": [24, 28, 32, 36]},
-    "XLI":  {"name": "Industrial Select Sector SPDR",       "method": "pe", "cutoffs": [17, 20, 23, 26]},
-    "DXJ":  {"name": "WisdomTree Japan Hedged Equity",      "method": "pe", "cutoffs": [10.5, 12, 13.5, 15]},
-    "VT":   {"name": "Vanguard Total World Stock ETF",      "method": "pe", "cutoffs": [15, 17.5, 20, 22.5]},
-    "VEA":  {"name": "Vanguard FTSE Developed Markets ETF", "method": "pe", "cutoffs": [12, 13.5, 15, 16.5]},
+# P/E cut-offs (Dec 2026): estimated from each index's 10-year average and spread
+# (worldperatio), scaled to Yahoo's P/E levels. DXJ uses MSCI Japan and VEA uses
+# MSCI EAFE as stand-ins, so treat those two as rougher.
+    "QQQM": {"name": "Invesco NASDAQ-100 ETF",              "method": "pe", "cutoffs": [23, 25.3, 27.1, 29.3]},
+    "XLI":  {"name": "Industrial Select Sector SPDR",       "method": "pe", "cutoffs": [17.5, 19.5, 21.3, 23.3]},
+    "DXJ":  {"name": "WisdomTree Japan Hedged Equity",      "method": "pe", "cutoffs": [11.3, 12.1, 12.8, 13.5]},
+    "VT":   {"name": "Vanguard Total World Stock ETF",      "method": "pe", "cutoffs": [14.4, 15.6, 16.6, 17.7]},
+    "VEA":  {"name": "Vanguard FTSE Developed Markets ETF", "method": "pe", "cutoffs": [13, 14, 14.7, 15.5]},
 }
 
 WINDOW_YEARS = 20                    # history the percentiles are measured against
@@ -401,8 +404,17 @@ def main():
 
         # First time seen, or switched from fixed cut-offs to own-history percentiles
         if f.get("tier") is None:
-            f.update(tier=new, pending_tier=None, pending_count=0, basis=r["basis"])
+            f.update(tier=new, pending_tier=None, pending_count=0, basis=r["basis"],
+                     cutoffs=r["cutoffs"] if r["basis"] == "fixed cut-offs" else None)
             new_funds.append(t)
+            continue
+        # You edited this fund's fixed cut-offs: reset quietly, no alert
+        # (also covers state saved before cut-offs were recorded)
+        if r["basis"] == "fixed cut-offs" and f.get("cutoffs") != r["cutoffs"]:
+            if f["tier"] != new:
+                notes.append(f"ℹ️ {t}: cut-offs changed, tier reset to {TIER_NAMES[new]} "
+                             f"(was {TIER_NAMES[f['tier']]}).")
+            f.update(tier=new, pending_tier=None, pending_count=0, cutoffs=r["cutoffs"])
             continue
         if f.get("basis", "").split(" (")[0] != r["basis"].split(" (")[0]:
             if f.get("basis") == "fixed cut-offs":
