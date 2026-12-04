@@ -14,8 +14,8 @@
         13.5
       ],
       "fail_count": 0,
-      "pending_count": 0,
-      "pending_tier": null,
+      "pending_count": 1,
+      "pending_tier": 4,
       "tier": 3
     },
     "QQQM": {
@@ -27,8 +27,8 @@
         29.3
       ],
       "fail_count": 0,
-      "pending_count": 0,
-      "pending_tier": null,
+      "pending_count": 1,
+      "pending_tier": 1,
       "tier": 3
     },
     "VEA": {
