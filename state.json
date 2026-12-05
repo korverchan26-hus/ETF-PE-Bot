@@ -1,7 +1,7 @@
 {
   "cape_info": {
     "earnings_through": "2026-09",
-    "spx": 7405.98,
+    "spx": 7297.07,
     "window": "2006-12 to 2026-11"
   },
   "funds": {
@@ -14,9 +14,9 @@
         13.5
       ],
       "fail_count": 0,
-      "pending_count": 1,
-      "pending_tier": 4,
-      "tier": 3
+      "pending_count": 0,
+      "pending_tier": null,
+      "tier": 4
     },
     "QQQM": {
       "basis": "fixed cut-offs",
@@ -27,9 +27,9 @@
         29.3
       ],
       "fail_count": 0,
-      "pending_count": 1,
-      "pending_tier": 1,
-      "tier": 3
+      "pending_count": 0,
+      "pending_tier": null,
+      "tier": 1
     },
     "VEA": {
       "basis": "fixed cut-offs",
