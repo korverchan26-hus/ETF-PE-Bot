@@ -1,7 +1,7 @@
 {
   "cape_info": {
     "earnings_through": "2026-09",
-    "spx": 7258.07,
+    "spx": 7046.57,
     "window": "2007-01 to 2026-12"
   },
   "funds": {
@@ -27,8 +27,8 @@
         29.3
       ],
       "fail_count": 0,
-      "pending_count": 0,
-      "pending_tier": null,
+      "pending_count": 1,
+      "pending_tier": 1,
       "tier": 2
     },
     "VEA": {

@@ -48,3 +48,10 @@ date,ticker,price,metric,value,percentile,tier,basis
 2026-12-10,DXJ,58.66,P/E,14.87,,4,fixed cut-offs
 2026-12-10,VT,150.5,P/E,18.77,,4,fixed cut-offs
 2026-12-10,VEA,68.13,P/E,15.36,,3,fixed cut-offs
+2026-12-11,VOO,646.73,CAPE,36.68,87,4,20-yr percentile
+2026-12-11,VTI,347.49,CAPE,36.68,87,4,20-yr percentile
+2026-12-11,QQQM,260.51,P/E,23.8,,1,fixed cut-offs
+2026-12-11,XLI,162.46,P/E,25.63,,4,fixed cut-offs
+2026-12-11,DXJ,57.06,P/E,14.46,,4,fixed cut-offs
+2026-12-11,VT,146.0,P/E,18.21,,4,fixed cut-offs
+2026-12-11,VEA,65.86,P/E,14.84,,3,fixed cut-offs
