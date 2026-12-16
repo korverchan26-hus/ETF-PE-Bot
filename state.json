@@ -1,7 +1,7 @@
 {
   "cape_info": {
     "earnings_through": "2026-09",
-    "spx": 6966.78,
+    "spx": 6984.58,
     "window": "2007-01 to 2026-12"
   },
   "funds": {
@@ -40,9 +40,9 @@
         15.5
       ],
       "fail_count": 0,
-      "pending_count": 1,
-      "pending_tier": 2,
-      "tier": 3
+      "pending_count": 0,
+      "pending_tier": null,
+      "tier": 2
     },
     "VOO": {
       "basis": "20-yr percentile",
