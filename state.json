@@ -1,7 +1,7 @@
 {
   "cape_info": {
     "earnings_through": "2026-09",
-    "spx": 6974.08,
+    "spx": 7196.6,
     "window": "2007-01 to 2026-12"
   },
   "funds": {
@@ -27,8 +27,8 @@
         29.3
       ],
       "fail_count": 0,
-      "pending_count": 0,
-      "pending_tier": null,
+      "pending_count": 1,
+      "pending_tier": 3,
       "tier": 1
     },
     "VEA": {
@@ -40,8 +40,8 @@
         15.5
       ],
       "fail_count": 0,
-      "pending_count": 1,
-      "pending_tier": 1,
+      "pending_count": 0,
+      "pending_tier": null,
       "tier": 2
     },
     "VOO": {
@@ -61,7 +61,7 @@
       ],
       "fail_count": 0,
       "pending_count": 1,
-      "pending_tier": 0,
+      "pending_tier": 1,
       "tier": 4
     },
     "VTI": {
@@ -85,6 +85,6 @@
       "tier": 4
     }
   },
-  "shiller_last_refresh": "2026-12-10T10:36:25.764337+00:00",
+  "shiller_last_refresh": "2026-12-18T01:37:45.887485+00:00",
   "stale_alerted": false
 }
