@@ -27,8 +27,8 @@
         29.3
       ],
       "fail_count": 0,
-      "pending_count": 0,
-      "pending_tier": null,
+      "pending_count": 1,
+      "pending_tier": 3,
       "tier": 2
     },
     "VEA": {
