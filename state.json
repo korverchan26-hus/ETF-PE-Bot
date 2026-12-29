@@ -1,7 +1,7 @@
 {
   "cape_info": {
     "earnings_through": "2026-09",
-    "spx": 7430.93,
+    "spx": 7418.97,
     "window": "2007-01 to 2026-12"
   },
   "funds": {
@@ -13,7 +13,7 @@
         12.8,
         13.5
       ],
-      "fail_count": 0,
+      "fail_count": 1,
       "pending_count": 0,
       "pending_tier": null,
       "tier": 4
@@ -26,7 +26,7 @@
         27.1,
         29.3
       ],
-      "fail_count": 0,
+      "fail_count": 1,
       "pending_count": 1,
       "pending_tier": 3,
       "tier": 2
@@ -39,7 +39,7 @@
         14.7,
         15.5
       ],
-      "fail_count": 0,
+      "fail_count": 1,
       "pending_count": 0,
       "pending_tier": null,
       "tier": 2
@@ -59,7 +59,7 @@
         16.6,
         17.7
       ],
-      "fail_count": 0,
+      "fail_count": 1,
       "pending_count": 0,
       "pending_tier": null,
       "tier": 1
@@ -79,7 +79,7 @@
         21.3,
         23.3
       ],
-      "fail_count": 0,
+      "fail_count": 1,
       "pending_count": 0,
       "pending_tier": null,
       "tier": 4
