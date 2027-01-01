@@ -1,7 +1,7 @@
 {
   "cape_info": {
     "earnings_through": "2026-09",
-    "spx": 7331.44,
+    "spx": 7265.61,
     "window": "2007-01 to 2026-12"
   },
   "funds": {
@@ -27,8 +27,8 @@
         29.3
       ],
       "fail_count": 0,
-      "pending_count": 1,
-      "pending_tier": 1,
+      "pending_count": 0,
+      "pending_tier": null,
       "tier": 3
     },
     "VEA": {
@@ -85,6 +85,6 @@
       "tier": 4
     }
   },
-  "shiller_last_refresh": "2026-12-25T02:41:51.278922+00:00",
+  "shiller_last_refresh": "2027-01-01T02:59:52.759586+00:00",
   "stale_alerted": false
 }
