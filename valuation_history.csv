@@ -155,3 +155,10 @@ date,ticker,price,metric,value,percentile,tier,basis
 2027-01-01,DXJ,58.46,P/E,14.82,,4,fixed cut-offs
 2027-01-01,VT,148.18,P/E,14.69,,1,fixed cut-offs
 2027-01-01,VEA,65.31,P/E,14.15,,2,fixed cut-offs
+2027-01-02,VOO,665.01,CAPE,37.82,92,4,20-yr percentile
+2027-01-02,VTI,356.39,CAPE,37.82,92,4,20-yr percentile
+2027-01-02,QQQM,272.84,P/E,27.29,,3,fixed cut-offs
+2027-01-02,XLI,165.39,P/E,26.09,,4,fixed cut-offs
+2027-01-02,DXJ,58.46,P/E,14.82,,4,fixed cut-offs
+2027-01-02,VT,148.18,P/E,14.69,,1,fixed cut-offs
+2027-01-02,VEA,65.31,P/E,14.15,,2,fixed cut-offs
